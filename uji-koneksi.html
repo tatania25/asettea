@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Uji koneksi Asettea</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;background:#fbf8ec;color:#4a3426;margin:0;padding:24px}main{max-width:620px;margin:32px auto;background:#fffdf7;border:1px solid #dde8c9;padding:24px;border-radius:20px}h1{margin-top:0;color:#52763b}button{background:#a8c686;color:#302319;padding:12px 20px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#dde8c9;padding:16px;border-radius:12px}small{display:block;margin-top:14px}</style></head>
+<body><main><h1>Uji koneksi Asettea</h1><p>Halaman ini hanya menjalankan pemeriksaan <b>boot</b>. Tidak mengubah materi, tugas, akun atau nilai, dan tidak meminta kode rahasia.</p><button id="run">Uji koneksi API</button><pre id="status" role="status">Belum diuji.</pre><small>Jalankan dari GitHub Pages, bukan dari file lokal.</small></main>
+<script>
+const endpoint='https://script.google.com/macros/s/AKfycbxGM3-WuIZXD5XLqVYZwXmaILZJFUeN2Y4S9ezTy_om-OEaHgX10YnaPvEE2HXl50xw/exec';
+const btn=document.getElementById('run'),status=document.getElementById('status');
+btn.addEventListener('click',async()=>{
+  btn.disabled=true;status.textContent='Menguji koneksi...';
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);
+  try{
+    if(location.origin!=='https://tatania25.github.io')throw new Error('Buka halaman uji di GitHub Pages Asettea.');
+    const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({protocol:'asettea-api-v2',origin:location.origin,action:'boot',p:{},adminKey:''}),credentials:'omit',mode:'cors',redirect:'follow',signal:ctl.signal});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const d=await r.json();
+    if(!d||d.ok!==true)throw new Error(d?.error||'Respons API tidak valid');
+    if(!d.value||d.value.ready!==true)throw new Error('API merespons, tetapi database belum siap. Jangan jalankan setup ulang sebelum memeriksa DB_ID.');
+    status.textContent='BERHASIL: API terhubung dan konfigurasi database tersedia.\nTidak perlu cookie pihak ketiga untuk permintaan ini.\nLanjutkan uji login dan penyimpanan setelah HTML utama diperbarui.';
+  }catch(e){status.textContent='GAGAL: '+(e.name==='AbortError'?'Waktu tunggu habis.':e.message)+'\nJangan ganti index.html dahulu. Periksa deployment atau Console (F12).';}
+  finally{clearTimeout(timer);btn.disabled=false;}
+});
+</script></body></html>
