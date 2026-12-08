@@ -59,50 +59,28 @@ function busy(delta){state.busy=Math.max(0,state.busy+delta);$('#loading').class
 const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbxGM3-WuIZXD5XLqVYZwXmaILZJFUeN2Y4S9ezTy_om-OEaHgX10YnaPvEE2HXl50xw/exec';
 const guruMode = new URLSearchParams(location.search).get('guru') === '1';
 let adminKey = '';
-let bridgePromise = null, bridgeFrame = null, bridgePeer = null, bridgeOrigin = '';
-let bridgeNonce = '', pending = new Map();
-function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')}
-function googleOrigin(o){return /^https:\/\/(?:[a-z0-9-]+\.)*googleusercontent\.com$/i.test(o)||o==='https://script.google.com'}
-window.addEventListener('message',ev=>{
-  const d=ev.data;
-  if(!d||d.channel!=='asettea-v1'||d.nonce!==bridgeNonce||!googleOrigin(ev.origin))return;
-  if(d.type==='result'&&ev.source===bridgePeer&&ev.origin===bridgeOrigin){
-    const job=pending.get(d.id);if(!job)return;pending.delete(d.id);clearTimeout(job.timer);
-    d.ok?job.resolve(d.value):job.reject(new Error(d.error||'Permintaan gagal.'));
-  }
-});
-function connectBridge(){
-  if(bridgePromise)return bridgePromise;
-  bridgePromise=new Promise((resolve,reject)=>{
-    let u;try{u=new URL(BACKEND_URL);if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname))throw Error();}
-    catch(_){reject(new Error('Guru perlu mengisi BACKEND_URL dengan URL Apps Script /exec pada index.html.'));return;}
-    if(location.protocol!=='https:'){reject(new Error('Buka Asettea melalui GitHub Pages HTTPS, bukan file lokal.'));return;}
-    bridgeNonce=randomId();
-    u.search='';u.searchParams.set('bridge','1');u.searchParams.set('origin',location.origin);u.searchParams.set('nonce',bridgeNonce);
-    let timer;
-    const listener=ev=>{
-      const d=ev.data;if(!d||d.channel!=='asettea-v1'||d.nonce!==bridgeNonce||!googleOrigin(ev.origin)||d.type!=='ready')return;
-      clearTimeout(timer);window.removeEventListener('message',listener);
-      if(d.error){reject(new Error(d.error));return;}
-      bridgePeer=ev.source;bridgeOrigin=ev.origin;resolve();
-    };
-    window.addEventListener('message',listener);
-    timer=setTimeout(()=>{window.removeEventListener('message',listener);reject(new Error('Backend belum terhubung. Periksa URL /exec, izin Anyone, GITHUB_ORIGIN dan versi deployment.'));},25000);
-    bridgeFrame=document.createElement('iframe');bridgeFrame.title='Koneksi database Asettea';bridgeFrame.hidden=true;bridgeFrame.src=u.href;document.body.appendChild(bridgeFrame);
-  }).catch(err=>{bridgePromise=null;bridgeFrame?.remove();bridgeFrame=null;throw err});
-  return bridgePromise;
-}
+// Transport HTTP API: tidak menggunakan iframe atau cookie pihak ketiga.
 async function rpc(action,p={},silent=false){
   if(!silent){state.epoch++;busy(1)}
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),90000);
   try{
-    await connectBridge();
-    return await new Promise((resolve,reject)=>{
-      const id=randomId();
-      const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Server belum merespons. Periksa data terbaru sebelum mengulang penyimpanan.'));},90000);
-      pending.set(id,{resolve,reject,timer});
-      try{bridgePeer.postMessage({channel:'asettea-v1',type:'request',nonce:bridgeNonce,id,action,p:Object.assign({},p,{token:state.token}),adminKey:action.startsWith('admin.')?adminKey:''},bridgeOrigin)}catch(err){clearTimeout(timer);pending.delete(id);reject(err)}
-    });
-  }finally{if(!silent)busy(-1)}
+    let u;
+    try{u=new URL(BACKEND_URL);if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname))throw Error();}
+    catch(_){throw new Error('Guru perlu mengisi BACKEND_URL dengan URL Apps Script /exec pada index.html.');}
+    if(location.protocol!=='https:')throw new Error('Buka Asettea melalui GitHub Pages HTTPS, bukan file lokal.');
+    const body=JSON.stringify({protocol:'asettea-api-v2',origin:location.origin,action,p:Object.assign({},p,{token:state.token}),adminKey:action.startsWith('admin.')?adminKey:''});
+    const response=await fetch(u.href,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body,credentials:'omit',mode:'cors',redirect:'follow',signal:controller.signal});
+    if(!response.ok)throw new Error('Backend HTTP '+response.status+'. Periksa deployment Apps Script.');
+    let result;
+    try{result=await response.json();}catch(_){throw new Error('Respons backend bukan JSON. Periksa deployment dan izin akses Anyone.');}
+    if(!result||result.ok!==true)throw new Error(result?.error||'Permintaan gagal.');
+    return result.value;
+  }catch(err){
+    if(err.name==='AbortError')throw new Error('Server belum merespons. Periksa data terbaru sebelum mengulang penyimpanan.');
+    if(err instanceof TypeError)throw new Error('Koneksi API gagal. Periksa jaringan, CORS, dan deployment. Periksa data terbaru sebelum mengulang penyimpanan.');
+    throw err;
+  }finally{clearTimeout(timer);if(!silent)busy(-1)}
 }
 function modal(title,body){modalRoot.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-label="${e(title)}"><div class="panel"><div class="row spread"><h2>${e(title)}</h2>${btn('✕','closeModal','','secondary icon')}</div><div class="sep"></div>${body}</div></div>`;setTimeout(()=>modalRoot.querySelector('button,input,select')?.focus(),30)}
 function closeModal(){modalRoot.innerHTML=''}
